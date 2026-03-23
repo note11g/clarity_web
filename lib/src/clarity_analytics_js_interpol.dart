@@ -59,6 +59,9 @@ extension type ClarityLib(JSObject _) implements JSObject {
     int targetFpsMin,
     double quality,
   );
+
+  /// Starts the canvas capture rAF loop (idempotent)
+  external void startCanvasCapture();
 }
 
 /// Concrete implementation of the Clarity Web service
@@ -103,6 +106,7 @@ class ClarityWeb implements ClarityWebAbstract {
     int targetFpsMax = 5,
     int targetFpsMin = 2,
     double quality = 0.05,
+    bool lazy = false,
   }) async {
     const path = 'assets/packages/clarity_web/web/js/clarity_web.js';
 
@@ -115,12 +119,18 @@ class ClarityWeb implements ClarityWebAbstract {
       ..type = 'application/javascript';
     document.head!.append(script);
 
-    // Wait for the script to load completely
-    await script.onLoad.first;
-
-    // Initialize Clarity with the provided settings
-    clarityLib!.clarityInit(projectId, targetFpsMax, targetFpsMin, quality);
-    _initClarity();
+    if (lazy) {
+      // Non-blocking: initialize in background without blocking the caller
+      script.onLoad.first.then((_) {
+        clarityLib!.clarityInit(projectId, targetFpsMax, targetFpsMin, quality);
+        _initClarity();
+      });
+    } else {
+      // Default: wait for the script to load completely
+      await script.onLoad.first;
+      clarityLib!.clarityInit(projectId, targetFpsMax, targetFpsMin, quality);
+      _initClarity();
+    }
   }
 
   /// Initializes Clarity with consent settings
@@ -144,6 +154,9 @@ class ClarityWeb implements ClarityWebAbstract {
   @override
   void setIsCanvasMirrorActive(bool isActive) {
     isCanvasMirrorActive = isActive.toJS;
+    if (isActive) {
+      clarityLib?.startCanvasCapture();
+    }
     _initClarity();
   }
 

@@ -51,6 +51,7 @@ abstract class ClarityWebAbstract {
     int targetFpsMax = 5,
     int targetFpsMin = 2,
     double quality = 0.05,
+    bool lazy = false,
   });
 
   /// Activates or deactivates canvas mirroring for capture
@@ -363,6 +364,7 @@ class ClarityWeb implements ClarityWebAbstract {
     int targetFpsMax = 5,
     int targetFpsMin = 2,
     double quality = 0.05,
+    bool lazy = false,
   }) {
     throw UnimplementedError();
   }
