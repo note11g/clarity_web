@@ -5,6 +5,10 @@ window.clarityLib = {
   _targetFpsMin: 2,
   _quality: 0.05,
 
+  // Frame processing hook: receives a source canvas, returns a canvas to encode.
+  // Default is pass-through. Override to apply transforms (e.g. masking).
+  _processFrame: function (canvas) { return canvas; },
+
   clarityScript: function (projectId){
     (function(c,l,a,r,i,t,y){
         c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};
@@ -116,7 +120,8 @@ window.clarityLib = {
         if (!canvas || canvas.width === 0) return requestAnimationFrame(update);
 
         overlay.style.visibility = 'visible';
-        const dataUrl = canvas.toDataURL('image/jpeg', quality);
+        const output = window.clarityLib._processFrame(canvas);
+        const dataUrl = output.toDataURL('image/jpeg', quality);
         overlay.src = dataUrl;
       } catch (err) {
         console.warn('canvas capture error:', err);
