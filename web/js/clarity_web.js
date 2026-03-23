@@ -1,4 +1,10 @@
 window.clarityLib = {
+  _overlay: null,
+  _captureRunning: false,
+  _targetFpsMax: 5,
+  _targetFpsMin: 2,
+  _quality: 0.05,
+
   clarityScript: function (projectId){
     (function(c,l,a,r,i,t,y){
         c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};
@@ -9,7 +15,13 @@ window.clarityLib = {
 
   clarityInit: function (projectId, targetFpsMax = 5, targetFpsMin = 2, quality = 0.05){
     window.clarityLib.clarityScript(projectId);
+    window.clarityLib._targetFpsMax = targetFpsMax;
+    window.clarityLib._targetFpsMin = targetFpsMin;
+    window.clarityLib._quality = quality;
     window.isCanvasMirrorActive = false;
+
+    // Patch getContext and create overlay (must happen before Flutter renders)
+    // but defer the rAF capture loop until startCanvasCapture() is called
     (() => {
       function onReady(cb) {
         if (document.readyState === 'complete' || document.readyState === 'interactive') {
@@ -18,7 +30,7 @@ window.clarityLib = {
           document.addEventListener('DOMContentLoaded', cb);
         }
       }
-    
+
       onReady(() => {
         const orig = HTMLCanvasElement.prototype.getContext;
         HTMLCanvasElement.prototype.getContext = function (t, a) {
@@ -40,7 +52,7 @@ window.clarityLib = {
           display: 'block',
           visibility: 'hidden',
         });
-    
+
         function addOverlay() {
           const flutterView = document.querySelector('flutter-view');
           if (flutterView) {
@@ -51,51 +63,68 @@ window.clarityLib = {
         }
 
         if (!document.body) {
-          console.warn('⏳ Aguardando o body...');
           const observer = new MutationObserver(() => {
             if (document.body) {
               observer.disconnect();
               addOverlay();
             }
           });
-        
           observer.observe(document.documentElement, { childList: true, subtree: true });
         } else {
           addOverlay();
         }
-        let lastTime = 0;
-        let targetFps = targetFpsMax;
-        let lowPower = false;
-        function update(now) {
-          try {
-            let frameInterval = 1000 / targetFps;
-            if (document.hidden || !window.isCanvasMirrorActive) {
-              overlay.style.visibility = 'hidden';
-              requestAnimationFrame(update);
-              return;
-            }
-            const elapsed = now - lastTime;
-            if (elapsed < frameInterval) {
-              requestAnimationFrame(update);
-              return;
-            }
-            lastTime = now;
-            const glass = document.querySelector('flt-glass-pane');
-            const canvas = glass?.shadowRoot?.querySelector('canvas');
-            if (!canvas || canvas.width === 0) return requestAnimationFrame(update);
 
-            overlay.style.visibility = 'visible';
-            const dataUrl = canvas.toDataURL('image/jpeg',quality);
-            overlay.src = dataUrl;
-          } catch (err) {
-            console.warn('⚠️ Erro ao capturar canvas:', err);
-          }
-          lowPower = performance.now() - now > 50;
-          targetFps = lowPower ? targetFpsMin : targetFpsMax;
-          requestAnimationFrame(update);
-        };
-        requestAnimationFrame(update);
+        window.clarityLib._overlay = overlay;
       });
     })();
-}
+  },
+
+  startCanvasCapture: function () {
+    if (window.clarityLib._captureRunning) return;
+    const overlay = window.clarityLib._overlay;
+    if (!overlay) return;
+
+    window.clarityLib._captureRunning = true;
+    const quality = window.clarityLib._quality;
+    const targetFpsMax = window.clarityLib._targetFpsMax;
+    const targetFpsMin = window.clarityLib._targetFpsMin;
+    let lastTime = 0;
+    let targetFps = targetFpsMax;
+
+    function update(now) {
+      try {
+        // Stop the loop when capture is deactivated
+        if (!window.isCanvasMirrorActive) {
+          overlay.style.visibility = 'hidden';
+          window.clarityLib._captureRunning = false;
+          return;
+        }
+        let frameInterval = 1000 / targetFps;
+        if (document.hidden) {
+          overlay.style.visibility = 'hidden';
+          requestAnimationFrame(update);
+          return;
+        }
+        const elapsed = now - lastTime;
+        if (elapsed < frameInterval) {
+          requestAnimationFrame(update);
+          return;
+        }
+        lastTime = now;
+        const glass = document.querySelector('flt-glass-pane');
+        const canvas = glass?.shadowRoot?.querySelector('canvas');
+        if (!canvas || canvas.width === 0) return requestAnimationFrame(update);
+
+        overlay.style.visibility = 'visible';
+        const dataUrl = canvas.toDataURL('image/jpeg', quality);
+        overlay.src = dataUrl;
+      } catch (err) {
+        console.warn('canvas capture error:', err);
+      }
+      const lowPower = performance.now() - now > 50;
+      targetFps = lowPower ? targetFpsMin : targetFpsMax;
+      requestAnimationFrame(update);
+    }
+    requestAnimationFrame(update);
+  }
 }
